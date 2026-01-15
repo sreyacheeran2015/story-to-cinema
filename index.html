@@ -1,37 +1,180 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>StoryToCinema AI</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: #0a0a0a;
-            color: #f3f4f6;
-        }
-        .cinematic-gradient {
-            background: linear-gradient(135deg, #1a1a1a 0%, #000000 100%);
-        }
-    </style>
-<script type="importmap">
-{
-  "imports": {
-    "react/": "https://esm.sh/react@^19.2.3/",
-    "react": "https://esm.sh/react@^19.2.3",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
-    "@google/genai": "https://esm.sh/@google/genai@^1.36.0",
-    "lucide-react": "https://esm.sh/lucide-react@^0.562.0"
-  }
+<meta charset="UTF-8" />
+<title>Story to MP4 Generator (Free)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #0d0d0d;
+  color: #fff;
+  padding: 20px;
 }
-</script>
-<link rel="stylesheet" href="/index.css">
+.container {
+  max-width: 900px;
+  margin: auto;
+}
+textarea {
+  width: 100%;
+  height: 120px;
+  padding: 12px;
+  border-radius: 6px;
+}
+input {
+  width: 100%;
+  padding: 8px;
+  margin-bottom: 15px;
+}
+button {
+  background: #6c5ce7;
+  color: #fff;
+  padding: 12px 20px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+button:hover {
+  background: #4834d4;
+}
+img {
+  width: 170px;
+  border-radius: 10px;
+  margin: 10px;
+}
+</style>
 </head>
+
 <body>
-    <div id="root"></div>
-<script type="module" src="/index.tsx"></script>
+<div class="container">
+<h1>Story → Images → Voice → MP4</h1>
+
+<label>Enter your Gemini API Key:</label>
+<input type="text" id="apiKey" placeholder="Enter your API Key here" />
+
+<label>Enter your Story:</label>
+<textarea id="storyText" placeholder="Write your story..."></textarea>
+
+<button onclick="generateContent()">Generate Images + Voice</button>
+
+<h3>Generated Images:</h3>
+<div id="imagesBox"></div>
+
+<h3>Generated Voice:</h3>
+<audio id="voiceAudio" controls></audio>
+
+<h3>Final Video:</h3>
+<video id="finalVideo" width="400" controls></video>
+<br><br>
+<button onclick="exportMP4()">Download MP4</button>
+</div>
+
+<script>
+// -------------------- GEMINI API CALL --------------------
+async function callGemini(prompt, type="text", apiKey) {
+  const body = {
+    contents: [{ parts: [{ text: prompt }] }]
+  };
+  
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=" + apiKey,
+    {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body)
+    }
+  );
+
+  const data = await res.json();
+
+  if (type === "text") return data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (type === "image") return data?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+}
+
+// -------------------- MAIN FUNCTION --------------------
+async function generateContent() {
+  const apiKey = document.getElementById("apiKey").value;
+  const story = document.getElementById("storyText").value;
+
+  if (!apiKey || !story) {
+    alert("Enter API key and story!");
+    return;
+  }
+
+  // Split story into short scenes
+  const scenes = story.split(".").filter(s => s.trim().length > 5);
+
+  let imagesBase64 = [];
+
+  document.getElementById("imagesBox").innerHTML = "Generating images...";
+
+  // ------- Generate Image for Each Scene -------
+  for (let i = 0; i < scenes.length; i++) {
+    const imgPrompt = "Generate a high quality illustration for the scene: " + scenes[i];
+
+    const img64 = await callGemini(imgPrompt, "image", apiKey);
+    imagesBase64.push(img64);
+  }
+
+  // Show images
+  let imgHTML = "";
+  imagesBase64.forEach(b64 => {
+    imgHTML += `<img src="data:image/png;base64,${b64}" />`;
+  });
+  document.getElementById("imagesBox").innerHTML = imgHTML;
+
+  // ------- Generate Voiceover -------
+  const voicePrompt = "Convert this story into a natural female voice narration: " + story;
+
+  const voiceBase64 = await callGemini(voicePrompt, "image", apiKey);
+
+  const audioElement = document.getElementById("voiceAudio");
+  audioElement.src = "data:audio/mp3;base64," + voiceBase64;
+  audioElement.load();
+
+  window.generatedImages = imagesBase64;
+  window.voiceData = voiceBase64;
+
+  alert("Images + Voice generated successfully!");
+}
+
+// -------------------- EXPORT MP4 --------------------
+async function exportMP4() {
+  const images = window.generatedImages;
+  const voice = window.voiceData;
+
+  if (!images || !voice) {
+    alert("Generate first!");
+    return;
+  }
+
+  // Build video from images + voice using Whammy (browser MP4)
+  const video = new Whammy.Video(15);
+
+  images.forEach(b64 => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + b64;
+    video.add(img);
+  });
+
+  const output = video.compile();
+  
+  const videoURL = URL.createObjectURL(output);
+  document.getElementById("finalVideo").src = videoURL;
+
+  // Download
+  const a = document.createElement("a");
+  a.href = videoURL;
+  a.download = "story-video.mp4";
+  a.click();
+}
+
+// -------------------- LOAD WHAMMY LIB --------------------
+var script = document.createElement("script");
+script.src = "https://cdn.jsdelivr.net/gh/antimatter15/whammy/whammy.js";
+document.body.appendChild(script);
+</script>
+
 </body>
 </html>
